@@ -12,6 +12,7 @@ struct ServerConfig {
     std::string PidFilePath;         // PID file path (daemon tracking)
     std::string CertificateFile;     // Certificate File Path
     std::string PrivateKeyFile;      // Private Key File Path
+    bool VerifyServerCertificate{true}; // Client TLS chain and IP identity checks
     int port;                        // Listen port
     int maxConnections;              // listen() backlog / global cap
     int timeout;                     // Connection idle timeout (seconds)
@@ -57,6 +58,9 @@ struct ServerConfig {
         // ---- [TLS_Files]
         PrivateKeyFile = 
             ini.GetValue("TLS_Files", "PrivateKeyFile" , "/etc/tcpserver/tls_files/server.privkey");
+
+        VerifyServerCertificate =
+            (bool)ini.GetBoolValue("TLS_Files", "VerifyServerCertificate", true);
   
         // ---- [LOGS] toggle ----
         Run_without_logging =

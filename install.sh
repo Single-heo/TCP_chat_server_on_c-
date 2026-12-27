@@ -144,7 +144,7 @@ fi
 log_info "Creating directories..."
 mkdir -p "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR" "$BIN_DIR"
 
-chown root:tcpserver "$CONFIG_DIR"; chmod 750 "$CONFIG_DIR"
+chown root:tcpserver "$CONFIG_DIR"; chmod 755 "$CONFIG_DIR"
 chown tcpserver:tcpserver "$DATA_DIR"; chmod 750 "$DATA_DIR"
 chown tcpserver:tcpserver "$LOG_DIR"; chmod 750 "$LOG_DIR"
 
@@ -217,19 +217,25 @@ if [ "$BUILD_CLIENT" = "ON" ]; then
 fi
 
 # ============================================================
-# Config (root-owned, read-only to service)  [server only]
+# Config (readable by the client and server)
+# ============================================================
+log_info "Installing config..."
+if [ -f "./common/Config_file.ini" ]; then
+    if [ ! -f "$CONFIG_FILE" ]; then
+        install -m 644 -o root -g root ./common/Config_file.ini "$CONFIG_FILE"
+    else
+        log_warn "Config exists, not overwritten."
+        chown root:root "$CONFIG_FILE"
+        chmod 644 "$CONFIG_FILE"
+    fi
+else
+    log_warn "Missing Config_file.ini"
+fi
+
+# ============================================================
+# Database and service-user ACLs (server only)
 # ============================================================
 if [ "$BUILD_SERVER" = "ON" ]; then
-    log_info "Installing config..."
-    if [ -f "./common/Config_file.ini" ]; then
-        if [ ! -f "$CONFIG_FILE" ]; then
-            install -m 640 -o root -g tcpserver ./common/Config_file.ini "$CONFIG_FILE"
-        else
-            log_warn "Config exists, not overwritten."
-        fi
-    else
-        log_warn "Missing Config_file.ini"
-    fi
 
     # Database (writable by service)
     log_info "Installing database..."

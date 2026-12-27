@@ -13,6 +13,7 @@
 #include <openssl/ssl.h> // SSL_CTX, SSL, SSL_connect, SSL_read, SSL_write
 #include <openssl/err.h> // ERR_print_errors_fp
 #include "../common/input.hpp"
+#include "../common/config/Configuration.hpp"
 
 #define BUFFER_SIZE 1024
 
@@ -53,9 +54,10 @@ private:
     }
 
     // Builds ssl_ctx with the right verification mode.
-    // ca_cert_path empty  -> SSL_VERIFY_NONE (dev/self-signed only, prints a warning)
-    // ca_cert_path set    -> loads it and requires SSL_VERIFY_PEER against it
-    bool init_ssl_ctx(const std::string& ca_cert_path);
+    // ca_cert_path empty  -> verifies against the operating system trust store
+    // ca_cert_path set    -> verifies against the supplied CA/certificate PEM
+    // verify_certificate false explicitly disables peer and IP identity checks
+    bool init_ssl_ctx(const std::string& ca_cert_path, bool verify_certificate);
 
 public:
     std::string username{};      // Authenticated username (set after successful auth)
@@ -105,7 +107,8 @@ public:
     // Performs the TLS client handshake over the already-connected client_fd.
     // Must be called after connect() succeeds and before any application data
     // is exchanged. Returns true on success.
-    bool tls_handshake(const std::string& ca_cert_path = "");
+    bool tls_handshake(const std::string& ca_cert_path = "",
+                       bool verify_certificate = true);
 
     // Send/receive helpers that go through the active TLS session.
     // Mirror send()/recv() semantics: return the number of bytes transferred,
@@ -115,10 +118,11 @@ public:
 
     // Connects to the server, performs the TLS handshake, then runs the full
     // register/login handshake over TLS. Returns 0 on success, -1 on failure.
-    // ca_cert_path: PEM file to verify the server's certificate against.
-    //               Leave empty only for local dev with a self-signed cert.
+    // ca_cert_path: optional PEM file to trust instead of system authorities.
+    // verify_certificate: read from client config; false is development-only.
     int connect_and_authenticate(const char* server_ipv4_address = "127.0.0.1",
-                                  const std::string& ca_cert_path = "");
+                                  const std::string& ca_cert_path = "",
+                                  bool verify_certificate = true);
 
     const char* getClientIp() const { return client_ip.c_str(); }
     int getClientFd()         const { return client_fd; }

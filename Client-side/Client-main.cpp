@@ -63,7 +63,8 @@ int TcpClient::getInt(const std::string& prompt, int min, int max)
 // ---------------------------------------------------------------------------
 // init_ssl_ctx — builds the client's SSL_CTX with the right verification mode
 // ---------------------------------------------------------------------------
-bool TcpClient::init_ssl_ctx(const std::string& ca_cert_path)
+bool TcpClient::init_ssl_ctx(const std::string& ca_cert_path,
+                             bool verify_certificate)
 {
     const SSL_METHOD* method = TLS_client_method();
     ssl_ctx = SSL_CTX_new(method);
@@ -76,7 +77,12 @@ bool TcpClient::init_ssl_ctx(const std::string& ca_cert_path)
     // Refuse to negotiate anything below TLS 1.2
     SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_2_VERSION);
 
-    if (!ca_cert_path.empty()) {
+    if (!verify_certificate) {
+        std::cerr << "[WARNING] TLS certificate verification is explicitly "
+                     "disabled by Config_file.ini. The server's "
+                     "identity cannot be confirmed.\n";
+        SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_NONE, nullptr);
+    } else if (!ca_cert_path.empty()) {
         if (SSL_CTX_load_verify_locations(ssl_ctx, ca_cert_path.c_str(), nullptr) != 1) {
             std::cerr << "Failed to load CA certificate: " << ca_cert_path << "\n";
             ERR_print_errors_fp(stderr);
@@ -84,12 +90,13 @@ bool TcpClient::init_ssl_ctx(const std::string& ca_cert_path)
         }
         SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER, nullptr);
     } else {
-        std::cerr << "[WARNING] TLS certificate verification is DISABLED "
-                     "(no CA cert provided). Anyone able to intercept the "
-                     "connection could impersonate the server. Set the "
-                     "CHAT_CA_CERT environment variable to your server's "
-                     "CA/cert PEM file to enable verification.\n";
-        SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_NONE, nullptr);
+        if (SSL_CTX_set_default_verify_paths(ssl_ctx) != 1) {
+            std::cerr << "Failed to load the system's trusted certificate "
+                         "authorities. Set CHAT_CA_CERT to a PEM file.\n";
+            ERR_print_errors_fp(stderr);
+            return false;
+        }
+        SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER, nullptr);
     }
 
     return true;
@@ -98,9 +105,10 @@ bool TcpClient::init_ssl_ctx(const std::string& ca_cert_path)
 // ---------------------------------------------------------------------------
 // tls_handshake — performs the TLS client handshake over client_fd
 // ---------------------------------------------------------------------------
-bool TcpClient::tls_handshake(const std::string& ca_cert_path)
+bool TcpClient::tls_handshake(const std::string& ca_cert_path,
+                              bool verify_certificate)
 {
-    if (!init_ssl_ctx(ca_cert_path))
+    if (!init_ssl_ctx(ca_cert_path, verify_certificate))
         return false;
 
     ssl = SSL_new(ssl_ctx);
@@ -113,6 +121,14 @@ bool TcpClient::tls_handshake(const std::string& ca_cert_path)
     if (SSL_set_fd(ssl, client_fd) != 1) {
         std::cerr << "Failed to bind SSL object to socket\n";
         ERR_print_errors_fp(stderr);
+        return false;
+    }
+
+    // The UI currently accepts IPv4 addresses, so verify the certificate's
+    // IP subjectAltName as well as its chain. SNI alone does not do this check.
+    if (verify_certificate &&
+        X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), server_ip.c_str()) != 1) {
+        std::cerr << "Failed to configure server IP certificate verification\n";
         return false;
     }
 
@@ -171,7 +187,8 @@ ssize_t TcpClient::tls_recv(void* buf, size_t len)
 // Returns 0 on success, -1 on failure.
 // ---------------------------------------------------------------------------
 int TcpClient::connect_and_authenticate(const char* server_ipv4_address,
-                                         const std::string& ca_cert_path)
+                                         const std::string& ca_cert_path,
+                                         bool verify_certificate)
 {
     server_ip = server_ipv4_address;
 
@@ -203,7 +220,7 @@ int TcpClient::connect_and_authenticate(const char* server_ipv4_address,
     // ── TLS handshake ─────────────────────────────────────────────────────
     // Everything below this point (auth + chat) rides on the encrypted
     // channel instead of the raw socket.
-    if (!tls_handshake(ca_cert_path)) {
+    if (!tls_handshake(ca_cert_path, verify_certificate)) {
         std::cerr << "Could not establish a secure connection to "
                   << server_ip << ":" << port << std::endl;
         close(client_fd);
@@ -515,12 +532,18 @@ int main()
 
     int port = 25565;
 
+    ServerConfig config;
+    if (!config.Load("/etc/tcpserver/Config_file.ini")) {
+        std::cerr << "Failed to load /etc/tcpserver/Config_file.ini\n";
+        return EXIT_FAILURE;
+    }
+
     // Prompt for the server IP, validated as an IPv4 address
     std::string server_ip = getString("Enter server ip address: ",
                                       false, true, StringType::IPV4);
 
-    // Optional: path to the server's CA/cert PEM file for verification.
-    // Leave CHAT_CA_CERT unset only for local dev against a self-signed cert.
+    // Optional trusted CA/certificate path, useful with the installer's
+    // self-signed certificate. Verification behavior is configured in the INI.
     std::string ca_cert_path;
     if (const char* env_ca = std::getenv("CHAT_CA_CERT")) {
         ca_cert_path = env_ca;
@@ -531,7 +554,8 @@ int main()
 
     // Retry connection until success (network may be temporarily unavailable)
     while (true) {
-        int conn_result = client.connect_and_authenticate(server_ip.c_str(), ca_cert_path);
+        int conn_result = client.connect_and_authenticate(
+            server_ip.c_str(), ca_cert_path, config.VerifyServerCertificate);
         if (conn_result == 0) break;
         std::cout << "Retrying connection in 5 seconds...\n";
         sleep(5);
