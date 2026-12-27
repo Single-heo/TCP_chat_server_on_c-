@@ -1,356 +1,241 @@
 # TCP Chat Application
 
-## A TCP server framework in modern C++ with Linux service integration, configurable architecture, and automated deployment. TLS support is planned." A multi-client TCP chat application written in **C++17** for Linux using POSIX sockets and the Linux `epoll` API.
+A terminal based, multi-client chat application for Linux. The project contains
+a C++17 TCP server and client. Connections use TLS, the server uses a
+single-threaded `epoll` event loop, and accounts are stored in a JSON file with
+passwords hashed using Argon2id through libsodium.
 
-The project was developed as a learning exercise in systems programming and modern network programming. It implements secure user authentication using **Argon2id** (libsodium), an event-driven server architecture, and provides installation scripts that automatically configure the application as a native Linux service.
+This is an educational project. See [Current behavior and limitations](#current-behavior-and-limitations)
+before deploying it beyond a learning or development environment.
 
----
+## Features
 
-# Features
+- IPv4 TCP server with non-blocking sockets and `epoll`
+- TLS 1.2 or newer for authentication and chat traffic
+- Interactive terminal client with local `/help`, `/clear`, and `/exit`
+  commands
+- Account registration and login
+- Argon2id password hashing using libsodium
+- JSON credential persistence
+- Chat messages broadcast to other connected clients
+- Optional systemd installation using the included scripts
 
-## Networking
+## Requirements
 
-* Multi-client TCP server
-* Event-driven architecture using `epoll`
-* Edge-triggered I/O
-* Non-blocking sockets
-* Real-time message broadcasting
-* Graceful client disconnection
-* Partial TCP message reassembly
+- Linux with systemd for the installer and service
+- CMake 3.16 or newer
+- C++17 compiler
+- OpenSSL development libraries
+- libsodium development libraries (server build)
+- `pkg-config`
 
-## Authentication
+The installer supports apt, dnf, yum, and pacman package managers. It installs
+dependencies and requires root access (it invokes `sudo` when available).
 
-* User registration
-* User login
-* Argon2id password hashing via libsodium
-* Constant-time password verification
-* JSON credential database
-* Username and password validation
+## Install
 
-## Client
+From the repository root, choose which binaries to build and install:
 
-* Interactive terminal interface
-* Non-blocking keyboard input
-* Raw terminal mode
-* Local slash-command processing
-* Graceful disconnect
-
-## Server
-
-* Single-threaded event loop
-* Local IP validation before binding
-* Authentication required before chatting
-* Connection limit enforcement
-* Username session tracking
-* `SIGPIPE` protection during socket writes
-
-## Installation
-
-The project includes an automated installer that:
-
-* Detects the Linux package manager
-* Installs all required dependencies
-* Compiles the project
-* Creates a dedicated `tcpserver` system user
-* Creates configuration, database and log directories
-* Installs the executables
-* Installs and enables the systemd service
-* Starts the server automatically
-
-No manual dependency installation or CMake commands are required for normal installation.
-
----
-
-# Project Structure
-
-```text
-.
-├── Client-side/
-├── Server-side/
-├── common/
-│   ├── Logger/
-│   ├── config/
-│   ├── service/
-│   ├── simpleini/
-│   ├── nlohmann/
-│   └── ...
-├── DataBase/
-├── install.sh
-├── uninstall.sh
-├── CMakeLists.txt
-└── README.md
-```
-
----
-
-# Requirements
-
-* Linux
-* systemd
-* CMake 3.16 or newer
-* C++17 compatible compiler
-
-The installer automatically installs all remaining dependencies.
-
----
-
-# Quick Installation
-
-Clone the repository:
-
-```bash
-git clone https://github.com/Single-heo/TCP_chat_server_on_c-.git
-cd TCP_chat_server_on_c-
-```
-
-Choose what to install.
-
-## Install both server and client
-
-```bash
+```sh
 ./install.sh both
-```
-
-## Install only the server
-
-```bash
 ./install.sh server
-```
-
-## Install only the client
-
-```bash
 ./install.sh client
 ```
 
-The installer automatically:
+The installer builds a Release configuration and installs binaries under
+`/usr/bin/tcpserver/`. For a server install, it also creates the `tcpserver`
+system user, installs configuration and database files if they do not already
+exist, creates a self-signed TLS certificate if one is not already present,
+installs the systemd unit, and enables and starts the service. Existing config,
+database, and TLS files are preserved.
 
-* installs dependencies
-* builds the project
-* installs the binaries
-* creates the service user
-* installs configuration files
-* installs the database
-* enables the systemd service (server installation)
-* starts the server
+The INI configuration is installed for both server and client installs so the
+client can read its TLS verification setting.
 
----
+The installer currently requires systemd, even for a client-only install.
 
-# Installed Files
+## Run
 
-| Path                                    | Purpose             |
-| --------------------------------------- | ------------------- |
-| `/usr/bin/tcpserver/server`             | Server executable   |
-| `/usr/bin/tcpserver/client`             | Client executable   |
-| `/etc/tcpserver/`                       | Configuration files |
-| `/var/lib/tcpserver/`                   | Credential database |
-| `/var/log/tcpserver/`                   | Log files           |
-| `/etc/systemd/system/tcpserver.service` | systemd service     |
+### Server
 
----
+After installing the server, check the service:
 
-# Running
-
-## Server
-
-When installed with:
-
-```bash
-./install.sh server
-```
-
-or
-
-```bash
-./install.sh both
-```
-
-the server is installed as a native systemd service and starts automatically.
-
-#### Flow chart:
-
-<img width="1440" height="1332" alt="image" src="https://github.com/user-attachments/assets/76e5e5d6-c19b-40d2-bf88-5dab82bb03cc" />
-<img width="1440" height="1240" alt="image" src="https://github.com/user-attachments/assets/250e5de3-1053-46cb-a7ef-1c8bcce1f139" />
-
-
-Useful commands:
-
-```bash
+```sh
 systemctl status tcpserver
-systemctl restart tcpserver
-systemctl stop tcpserver
 journalctl -u tcpserver -f
 ```
 
----
+To stop or restart it:
 
-## Client
+```sh
+sudo systemctl stop tcpserver
+sudo systemctl restart tcpserver
+```
 
-Run the client with:
+The server reads `/etc/tcpserver/Config_file.ini` and listens on the configured
+IPv4 address and port. The checked-in configuration uses `192.168.1.2`; edit
+`listen_address` to an IPv4 address assigned to the server before starting it.
+The server rejects an address that is not assigned to a local interface.
 
-```bash
+### Client
+
+Run the installed client:
+
+```sh
 /usr/bin/tcpserver/client
 ```
 
-Enter the server IP and port when prompted.
+The client prompts for the server's IPv4 address and connects on port `25565`.
+It then offers registration or login and prompts for a username and password.
+After authentication, type a message and press Enter to send it.
 
----
+Available local chat commands:
 
-# Client Commands
+| Command | Action |
+| --- | --- |
+| `/help` | Show the command list |
+| `/clear` | Clear the terminal |
+| `/exit` | Disconnect and exit |
 
-| Command                            | Description             |
-| ---------------------------------- | ----------------------- |
-| `/register <username>\|<password>` | Create an account       |
-| `/login <username>\|<password>`    | Authenticate            |
-| `/help`                            | Show available commands |
-| `/clear`                           | Clear the terminal      |
-| `/exit`                            | Disconnect              |
+The client retries failed connections every five seconds. Use Ctrl+C to stop
+retrying.
 
----
+## TLS certificate verification
 
-# Manual Build (Developers)
+The installer generates a self-signed server certificate at
+`/etc/tcpserver/tls_files/server.cert` and its private key at
+`/etc/tcpserver/tls_files/server.privkey`. The client verifies the certificate
+chain against the operating system trust store by default and checks that the
+certificate contains the IPv4 address entered in the client. Because the
+installer's certificate is self-signed, clients will need to trust it
+explicitly. Provide its PEM file through `CHAT_CA_CERT`:
 
-The installer is the recommended installation method.
-⚠️ Remeber that without the installer you need to make the config directories and the same process as instaler does manually.!
+```sh
+CHAT_CA_CERT=/path/to/trusted-server-cert.pem /usr/bin/tcpserver/client
+```
 
-If you only want to compile the project:
+The generated certificate includes DNS names based on the install host and
+`localhost`, plus the IP address `127.0.0.1`. It will only pass the client's IP
+identity check when the entered address appears in the certificate's IP
+subject alternative names. To connect by a different server IP, issue a
+certificate containing that IP, or connect using a client that supports a
+matching DNS name. Distributing the trusted PEM file between machines is an
+operator responsibility.
 
-```bash
+For local development only, verification can be explicitly disabled:
+
+Edit `/etc/tcpserver/Config_file.ini` and set:
+
+```ini
+[TLS_Files]
+VerifyServerCertificate=false
+```
+
+This disables both certificate chain and IP identity checks. Do not use this
+setting on untrusted networks. Set it back to `true` to restore verification.
+The client reads the configuration when it starts.
+
+## Configuration
+
+The server loads `/etc/tcpserver/Config_file.ini`. The current loader reads:
+
+| Section / key | Default | Current effect |
+| --- | --- | --- |
+| `[NETWORK] listen_address` | `127.0.0.1` in loader | Address to bind. The checked-in sample sets `192.168.1.2`. |
+| `[NETWORK] listen_port` | `25565` | TCP port to bind. |
+| `[NETWORK] max_connections` | `100` | Present in configuration; current server code does not apply this value as a global client limit. |
+| `[NETWORK] connection_timeout` | `150` | Present in configuration; current server code does not enforce an idle timeout. |
+| `[LOGS] LogPath` | `/var/log/tcpserver/log.txt` | Log file path. |
+| `[LOGS] Run_Without_logging` | `false` | Configures whether file logging is disabled; journald remains available through systemd. |
+| `[DATABASE] DatabasePath` | `/var/lib/tcpserver/credentials.json` | Present in configuration; current credential functions use the compiled path `/var/lib/tcpserver/credentials.json`. |
+| `[TLS_Files] CertificateFile` | `/etc/tcpserver/tls_files/server.cert` | Server certificate PEM path. |
+| `[TLS_Files] PrivateKeyFile` | `/etc/tcpserver/tls_files/server.privkey` | Server private key PEM path. |
+| `[TLS_Files] VerifyServerCertificate` | `true` | Client: verify certificate chain and entered IPv4 address. Set `false` only for local development. |
+
+The server also enforces a hard-coded limit of five simultaneous connections
+from one IPv4 address. The `PID` settings in the loader/sample are not used by
+the current server runtime; systemd tracks the server process.
+
+The checked-in sample uses `Run_Without_file_logging`, while the loader reads
+`Run_Without_logging`. To disable file logging, use the key name the loader
+reads in `/etc/tcpserver/Config_file.ini`.
+
+## Build from source
+
+Build both programs:
+
+```sh
 cmake -S . -B build
 cmake --build build
 ```
 
-or choose individual targets:
+Build only the server or client:
 
-```bash
-cmake -S . -B build \
-    -DBUILD_SERVER=ON \
-    -DBUILD_CLIENT=OFF
+```sh
+cmake -S . -B build -DBUILD_CLIENT=OFF -DBUILD_SERVER=ON
+cmake --build build
 ```
 
----
-
-# Password Security
-
-Passwords are never stored in plaintext.
-
-Authentication uses **Argon2id** through libsodium.
-
-Each password hash contains:
-
-* random salt
-* memory cost parameters
-* time cost parameters
-
-Password verification is performed using libsodium's constant-time verification API.
-
----
-
-# Architecture
-
-## Server
-
-* Single-threaded `epoll` event loop
-* Non-blocking sockets
-* Per-client connection state
-* Authentication before messaging
-* Broadcast-based chat model
-
-## Client
-
-* `select()` monitors:
-
-  * keyboard input
-  * server socket
-* Raw terminal mode
-* Non-blocking stdin
-* Local command dispatcher
-
----
-
-# Uninstall
-
-Remove the installed binaries and stop the service:
-
-```bash
-./uninstall.sh
+```sh
+cmake -S . -B build -DBUILD_CLIENT=ON -DBUILD_SERVER=OFF
+cmake --build build
 ```
 
-This removes:
+The server requires libsodium and OpenSSL. The client requires OpenSSL. Both
+programs read `/etc/tcpserver/Config_file.ini`; the client also prompts for an
+IP address and uses port `25565`. A manual build alone does not install that
+configuration file. The installer creates the config directory and installs
+the INI for client and server installs.
 
-* installed executables
-* systemd service
+## Uninstall
 
-while preserving:
+The uninstall script in the current repository is named `unninstall.sh`:
 
-* configuration
-* credential database
-* log files
-* `tcpserver` service user
-
-### FlowChart:
-<img width="1440" height="1120" alt="image" src="https://github.com/user-attachments/assets/841d0f45-fc0a-4c43-b678-fdb0257fb87c" />
-
----
-
-## Complete Removal
-
-To remove everything, including configuration, logs, database and the dedicated service account:
-
-```bash
-./uninstall.sh --purge
+```sh
+sudo ./unninstall.sh
 ```
 
----
+This stops and removes the systemd unit and installed binaries while keeping
+configuration, credentials, logs, and the `tcpserver` user. To remove those as
+well:
 
-# Current Limitations
+```sh
+sudo ./unninstall.sh --purge
+```
 
-* Single-threaded architecture
-* No message history
-* No offline messaging
----
+**Warning:** `--purge` permanently deletes the installed configuration,
+credential database, and logs.
 
-# Planned Features
+## Current behavior and limitations
 
-* Private messaging
-* Chat rooms
-* Message history
-* Configurable server settings
-* Improved send buffering
-* Unit tests
+- The server is single-threaded and has no message history, offline delivery,
+  private messaging, or chat rooms.
+- Broadcasts go to other connected clients; a sender does not receive an echo
+  from the server.
+- The server accepts IPv4 addresses only.
+- The configured global connection limit and idle timeout are not currently
+  enforced; the server has a hard-coded per-IP connection limit of five.
+- The client verifies the certificate chain and entered server IP by default.
+  Set `VerifyServerCertificate=false` in the INI only for local development.
+- The installer and service integration target systemd-based Linux systems.
+- There is currently no automated test suite in the project.
 
----
+## Project layout
 
-# Learning Objectives
+```text
+Client-side/       Terminal client
+Server-side/       TCP/TLS server
+common/            Configuration, logging, protocol helpers, service unit
+DataBase/           Initial credential database file
+install.sh          Build and installation script
+unninstall.sh       Uninstallation script (filename as currently checked in)
+CMakeLists.txt      CMake build configuration
+```
 
-This project was developed to gain practical experience with:
+## License and author
 
-* Understand system engineering
-* Professional Deploy as production services
-* POSIX sockets
-* TCP networking
-* Linux `epoll`
-* Event-driven programming
-* Non-blocking I/O
-* `termios`
-* Modern C++
-* CMake
-* systemd services
-* Linux permissions and ACLs
-* Secure password storage with Argon2id
+The project is open source and intended primarily for educational use. The
+repository does not currently include a separate license file; check with the
+author before relying on permissions for reuse or redistribution.
 
----
-
-# License
-
-This project is open source and intended primarily for educational purposes. 
-Anyone can use this as base for another project, but for legal purposes obviously
-
----
-
-# Author
-
-**Heitor Zanin Mello**
-
-Learning project focused on Linux systems programming, networking, secure authentication, and service-oriented application development, designed for Systems Engineers.
-Demonstration of Skills and Capabilities.
+**Author:** Heitor Zanin Mello
